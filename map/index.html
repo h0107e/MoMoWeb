@@ -414,6 +414,7 @@
     const chart = echarts.init(document.getElementById("map"),null,{renderer:appleTouch ? "svg" : "canvas",useDirtyRect:true,devicePixelRatio:Math.min(window.devicePixelRatio || 1,1.5)});
     const NATIONAL_CENTER = [104.4,35.5];
     const NATIONAL_ZOOM = 1.24;
+    const NATIONAL_LAYOUT_CENTER = ["53%","49%"];
     let selectedIndex = null;
 
     const mapPoints = products.map((product, index) => {
@@ -498,7 +499,7 @@
       page.classList.remove("detail-open");
       panel.setAttribute("aria-hidden","true");
       chart.setOption({
-        geo:{center:NATIONAL_CENTER,zoom:NATIONAL_ZOOM,layoutCenter:["53%","56%"],layoutSize:"100%"},
+        geo:{center:NATIONAL_CENTER,zoom:NATIONAL_ZOOM,layoutCenter:NATIONAL_LAYOUT_CENTER,layoutSize:"100%"},
         series:[{}, {}, {data:[]}]
       });
     }
@@ -513,7 +514,7 @@
         animationDurationUpdate:260,
         animationEasingUpdate:"cubicOut",
         tooltip:{trigger:"item",confine:true,backgroundColor:"rgba(25,14,9,.96)",borderColor:"#D6A75F",textStyle:{color:"#F3DEB4"},formatter(params){if(params.seriesType==="scatter"||params.seriesType==="effectScatter"){const p=products[params.data.productIndex];return `<b>${p.name}</b><br>${p.location}<br><span style="color:#d6a75f">${p.heritage}</span>`;}return `${params.name}<br>项目密度：${params.value||0} 项`; }},
-        geo:{map:"china-density",roam:true,zoom:NATIONAL_ZOOM,center:NATIONAL_CENTER,layoutCenter:["53%","56%"],layoutSize:"100%",scaleLimit:{min:.75,max:4},label:{show:false},itemStyle:{areaColor:"#3d241c",borderColor:"#D6A75F",borderWidth:1.05,shadowColor:"rgba(216,90,42,.14)",shadowBlur:4},emphasis:{label:{show:true,color:"#F3DEB4",fontFamily:"Microsoft YaHei"},itemStyle:{areaColor:"#8b3f29",borderColor:"#f1bb71",borderWidth:1.8}},select:{itemStyle:{areaColor:"#8b3f29"}}},
+        geo:{map:"china-density",roam:true,zoom:NATIONAL_ZOOM,center:NATIONAL_CENTER,layoutCenter:NATIONAL_LAYOUT_CENTER,layoutSize:"100%",scaleLimit:{min:.75,max:4},label:{show:false},itemStyle:{areaColor:"#3d241c",borderColor:"#D6A75F",borderWidth:1.05,shadowColor:"rgba(216,90,42,.14)",shadowBlur:4},emphasis:{label:{show:true,color:"#F3DEB4",fontFamily:"Microsoft YaHei"},itemStyle:{areaColor:"#8b3f29",borderColor:"#f1bb71",borderWidth:1.8}},select:{itemStyle:{areaColor:"#8b3f29"}}},
         visualMap:{show:false,min:0,max:2,seriesIndex:0,inRange:{color:["#3d241c","#683426","#8b3f29"]}},
         series:[
           {name:"省级热度",type:"map",geoIndex:0,data:mapData},
