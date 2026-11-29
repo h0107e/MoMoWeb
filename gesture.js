@@ -40,11 +40,12 @@ let animationFrame = 0;
 let cardFistSince = null;
 let cardPointerActive = false;
 let gestureSession = 0;
+let gestureStartRequest = 0;
 let trackingScene = null;
 let mapTrackingGapStartedAt = null;
 
 function setStatus(message, mode = "") {
-  statusText.textContent = message;
+  if (statusText.textContent !== message) statusText.textContent = message;
   statusDot.classList.toggle("is-ready", mode === "ready");
   statusDot.classList.toggle("is-tracking", mode === "tracking");
 }
@@ -394,6 +395,7 @@ async function createHandLandmarker() {
 async function startGestureControl() {
   if (initializing || active) return;
   initializing = true;
+  const request = ++gestureStartRequest;
   panel.classList.add("is-visible");
   panel.setAttribute("aria-hidden", "false");
   toggleLabel.textContent = "加载手势";
@@ -404,7 +406,12 @@ async function startGestureControl() {
       throw new Error("当前浏览器不支持摄像头访问");
     }
     await createHandLandmarker();
-    mediaStream = await navigator.mediaDevices.getUserMedia({
+    if (request !== gestureStartRequest) {
+      handLandmarker?.close?.();
+      handLandmarker = null;
+      return;
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: {
         facingMode: "user",
@@ -413,8 +420,11 @@ async function startGestureControl() {
         frameRate: { ideal: 24, max: 30 }
       }
     });
-    video.srcObject = mediaStream;
+    if (request !== gestureStartRequest) { stream.getTracks().forEach(track => track.stop()); return; }
+    mediaStream = stream;
+    video.srcObject = stream;
     await video.play();
+    if (request !== gestureStartRequest) return;
     active = true;
     gestureSession++;
     lastInferenceAt = 0;
@@ -425,6 +435,7 @@ async function startGestureControl() {
     lastHandAt = performance.now();
     animationFrame = requestAnimationFrame(processFrame);
   } catch (error) {
+    if (request !== gestureStartRequest) return;
     stopGestureControl();
     console.error("Gesture control failed:", error);
     setStatus(error?.name === "NotAllowedError" ? "未获得摄像头权限" : "手势功能加载失败");
@@ -459,6 +470,7 @@ function closeGestureGuide({ remember = false } = {}) {
 
 function stopGestureControl() {
   active = false;
+  gestureStartRequest++;
   gestureSession++;
   mapTrackingGapStartedAt = null;
   trackingScene = null;

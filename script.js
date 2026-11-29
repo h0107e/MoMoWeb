@@ -34,10 +34,17 @@ const photoStatus = document.querySelector("#photoStatus");
 const photoCameraEmpty = document.querySelector("#photoCameraEmpty");
 const photoCountdown = document.querySelector("#photoCountdown");
 const photoPaper = document.querySelector("#photoPaper");
+const startPhotoCameraButton = document.querySelector("#startPhotoCamera");
 const capturePhotoButton = document.querySelector("#capturePhoto");
 const retakePhotoButton = document.querySelector("#retakePhoto");
 let modelViewerLoader = null;
 let photoStream = null;
+let photoCameraRequest = 0;
+let photoCameraStarting = false;
+let photoCaptureRequest = 0;
+let drawRequest = 0;
+let drawTimer = null;
+let drawUnlockTimer = null;
 let photoFrameCanvas = null;
 let photoFrontOrbit = "90deg 82deg 2.25m";
 let photoPrepareRequest = 0;
@@ -207,6 +214,7 @@ function goTo(name, options = {}) {
   const changeScene = () => {
     if (sceneChanged) return;
     sceneChanged = true;
+    if (drawing && name !== "result") cancelPendingDraw();
     if (currentScene === "result" && name !== "result") clearResultRevealTimers();
     if (name === "draw" && currentScene === "result") resetDrawState();
     if (currentScene === "photo" && name !== "photo") stopPhotoCamera();
@@ -762,7 +770,25 @@ function presentResult(result) {
   });
 }
 
+function cancelPendingDraw() {
+  drawRequest++;
+  clearTimeout(drawTimer);
+  clearTimeout(drawUnlockTimer);
+  clearTimeout(hubBoxOpenTimer);
+  hubBoxOpening = false;
+  hubBoxViewer.pause?.();
+  drawing = false;
+  queuedDraw = false;
+  drawButton.classList.remove("is-drawing");
+  drawButton.querySelector("span").textContent = "抽取盲盒";
+  document.querySelectorAll("[data-hub-action='draw']").forEach(button => {
+    button.disabled = false;
+    button.removeAttribute("aria-busy");
+  });
+}
+
 function resetDrawState() {
+  cancelPendingDraw();
   clearTimeout(resultRotationTimer);
   clearResultRevealTimers();
   resultModelViewer.removeAttribute("auto-rotate");
@@ -787,7 +813,10 @@ function runDraw() {
   drawButton.classList.add("is-drawing");
   drawButton.querySelector("span").textContent = "灵灯寻缘中";
   const result = selected ?? Math.floor(Math.random() * figures.length);
-  setTimeout(() => {
+  const request = ++drawRequest;
+  const origin = currentScene;
+  drawTimer = setTimeout(() => {
+    if (request !== drawRequest || currentScene !== origin) return;
     presentResult(result);
     goTo("result");
     drawButton.classList.remove("is-drawing");
@@ -802,10 +831,14 @@ function startDirectDraw(forcedIndex = null) {
   if (currentScene === "result") resetDrawState();
   drawing = true;
   selected = Number.isInteger(forcedIndex) ? forcedIndex : Math.floor(Math.random() * figures.length);
+  const result = selected;
+  const request = ++drawRequest;
+  const origin = currentScene;
   const showResult = () => {
-    presentResult(selected);
+    if (request !== drawRequest || currentScene !== origin) return;
+    presentResult(result);
     goTo("result", { skipTransition: true });
-    window.setTimeout(() => { drawing = false; }, 900);
+    drawUnlockTimer = window.setTimeout(() => { if (request === drawRequest) drawing = false; }, 900);
   };
   if (currentScene === "hub") {
     playHubBoxOpening(showResult);
@@ -879,26 +912,52 @@ async function preparePhotoScene() {
 }
 
 async function startPhotoCamera() {
+  if (photoCameraStarting || currentScene !== "photo") return;
+  stopPhotoCamera();
+  const request = photoCameraRequest;
+  photoCameraStarting = true;
+  startPhotoCameraButton.disabled = true;
   try {
-    stopPhotoCamera();
     photoStatus.textContent = "正在请求摄像头权限…";
-    photoStream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:1280}, height:{ideal:720} }, audio:false });
-    photoVideo.srcObject = photoStream;
+    const stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"user", width:{ideal:1280}, height:{ideal:720} }, audio:false });
+    if (request !== photoCameraRequest || currentScene !== "photo") {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    photoStream = stream;
+    photoVideo.srcObject = stream;
     await photoVideo.play();
+    if (request !== photoCameraRequest || currentScene !== "photo") return;
     photoCameraEmpty.hidden = true;
     capturePhotoButton.disabled = false;
     photoStatus.textContent = "相机已开启，请站到画面中间";
   } catch (error) {
+    if (request !== photoCameraRequest) return;
+    stopPhotoCamera();
     photoStatus.textContent = "未能开启相机，请允许浏览器使用摄像头后重试";
     console.error(error);
+  } finally {
+    if (request === photoCameraRequest) {
+      photoCameraStarting = false;
+      startPhotoCameraButton.disabled = false;
+    }
   }
 }
 
 function stopPhotoCamera() {
+  photoCameraRequest++;
+  photoCaptureRequest++;
+  photoCameraStarting = false;
   photoStream?.getTracks().forEach(track => track.stop());
   photoStream = null;
   if (photoVideo) photoVideo.srcObject = null;
+  photoCountdown.textContent = "";
+  photoCameraEmpty.hidden = false;
+  capturePhotoButton.disabled = true;
+  startPhotoCameraButton.disabled = false;
+  photoStatus.textContent = "等待开启摄像头";
 }
+window.addEventListener("pagehide", () => { stopPhotoCamera(); cancelPendingDraw(); });
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function drawPhotoLayer(context, source, box, fit = "contain", bottomAligned = false) {
@@ -920,51 +979,75 @@ function photoLayerBox(element, canvas) {
 }
 
 async function capturePhoto() {
-  if (!photoStream) return;
+  if (!photoStream || capturePhotoButton.disabled || currentScene !== "photo") return;
+  if (!photoModelViewer.loaded || photoVideo.readyState < 2 || !photoVideo.videoWidth) {
+    photoStatus.textContent = "画面正在准备，请稍候再拍摄";
+    return;
+  }
+  const request = ++photoCaptureRequest;
+  const stream = photoStream;
+  const isCurrent = () => request === photoCaptureRequest && photoStream === stream && currentScene === "photo";
   capturePhotoButton.disabled = true;
-  for (const count of [3,2,1]) { photoCountdown.textContent = count; await wait(650); }
-  photoCountdown.textContent = "";
-  photoPaper.classList.remove("is-flashing"); void photoPaper.offsetWidth; photoPaper.classList.add("is-flashing");
-  const frame = await buildTransparentPhotoFrame();
-  const canvas = document.createElement("canvas"); canvas.width = frame.width; canvas.height = frame.height;
-  const context = canvas.getContext("2d");
-  // Opaque backing prevents camera pixels leaking through the frame's transparent outer margin.
-  context.fillStyle = "#0b0909";
-  context.fillRect(0,0,canvas.width,canvas.height);
-  context.save();
-  // Match the preview aperture; the figure must not cover the caption or outer margin.
-  context.beginPath();
-  context.rect(canvas.width*.03,canvas.height*.12,canvas.width*.94,canvas.height*.74);
-  context.clip();
-  context.save();
-  context.translate(canvas.width,0); context.scale(-1,1);
-  drawPhotoLayer(context,photoVideo,{x:0,y:0,width:canvas.width,height:canvas.height},"cover");
-  context.restore();
   try {
-    {
-      const box = photoLayerBox(photoModelViewer,canvas);
-      holdPhotoModelFront();
-      await photoModelViewer.updateComplete;
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const blob = photoModelViewer.toBlob ? await photoModelViewer.toBlob({ idealAspect:false }) : null;
-      if (blob) {
-        const image = new Image(); image.src = URL.createObjectURL(blob);
-        try { await image.decode(); drawPhotoLayer(context,image,box); }
-        finally { URL.revokeObjectURL(image.src); }
-      }
+    for (const count of [3,2,1]) {
+      photoCountdown.textContent = count;
+      await wait(650);
+      if (!isCurrent()) return;
     }
-  } catch (error) { console.warn("模型快照暂不可用", error); }
-  context.restore();
-  context.drawImage(frame,0,0,canvas.width,canvas.height);
-  photoPreview.src = canvas.toDataURL("image/png",1);
-  photoPreview.hidden = false; retakePhotoButton.hidden = false;
-  photoPaper.closest(".scene-photo").classList.add("is-photo-display");
-  capturePhotoButton.hidden = true; photoStatus.textContent = "合影已生成";
+    photoCountdown.textContent = "";
+    photoPaper.classList.remove("is-flashing"); void photoPaper.offsetWidth; photoPaper.classList.add("is-flashing");
+    const frame = await buildTransparentPhotoFrame();
+    if (!isCurrent()) return;
+    const canvas = document.createElement("canvas"); canvas.width = frame.width; canvas.height = frame.height;
+    const context = canvas.getContext("2d");
+    // Opaque backing prevents camera pixels leaking through the frame's transparent outer margin.
+    context.fillStyle = "#0b0909";
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.save();
+    // Match the preview aperture; the figure must not cover the caption or outer margin.
+    context.beginPath();
+    context.rect(canvas.width*.03,canvas.height*.12,canvas.width*.94,canvas.height*.74);
+    context.clip();
+    context.save();
+    context.translate(canvas.width,0); context.scale(-1,1);
+    drawPhotoLayer(context,photoVideo,{x:0,y:0,width:canvas.width,height:canvas.height},"cover");
+    context.restore();
+    {
+        const box = photoLayerBox(photoModelViewer,canvas);
+        holdPhotoModelFront();
+        await photoModelViewer.updateComplete;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const blob = photoModelViewer.toBlob ? await photoModelViewer.toBlob({ idealAspect:false }) : null;
+        if (!blob) throw new Error("模型快照暂不可用");
+        if (blob) {
+          const image = new Image(); image.src = URL.createObjectURL(blob);
+          try { await image.decode(); drawPhotoLayer(context,image,box); }
+          finally { URL.revokeObjectURL(image.src); }
+        }
+    }
+    context.restore();
+    context.drawImage(frame,0,0,canvas.width,canvas.height);
+    if (!isCurrent()) return;
+    photoPreview.src = canvas.toDataURL("image/png",1);
+    photoPreview.hidden = false; retakePhotoButton.hidden = false;
+    photoPaper.closest(".scene-photo").classList.add("is-photo-display");
+    capturePhotoButton.hidden = true; photoStatus.textContent = "合影已生成";
+  } catch (error) {
+    if (isCurrent()) {
+      photoStatus.textContent = "拍摄未完成，请稍候重试";
+      console.error("Photo capture failed:", error);
+    }
+  } finally {
+    if (isCurrent()) {
+      photoCountdown.textContent = "";
+      capturePhotoButton.disabled = false;
+    }
+  }
 }
 
 document.querySelector("#collectButton").addEventListener("click", () => goTo("photo"));
 document.querySelector("#photoBack").addEventListener("click", () => goTo("hub", { skipTransition: true }));
-document.querySelector("#startPhotoCamera").addEventListener("click", startPhotoCamera);
+startPhotoCameraButton.addEventListener("click", startPhotoCamera);
 capturePhotoButton.addEventListener("click", capturePhoto);
 retakePhotoButton.addEventListener("click", () => { photoPaper.closest(".scene-photo").classList.remove("is-photo-display"); photoPreview.hidden=true; retakePhotoButton.hidden=true; capturePhotoButton.hidden=false; capturePhotoButton.disabled=!photoStream; photoStatus.textContent="已准备好，可以重新拍摄"; });
 
@@ -1104,12 +1187,14 @@ function drawFx(time) {
   lastFxTime = time;
   if (currentScene === "home" || lastFxScene === "home") ctx.clearRect(0, 0, 1600, 1000);
   lastFxScene = currentScene;
-  pointer.x += (targetPointer.x - pointer.x) * .16;
-  pointer.y += (targetPointer.y - pointer.y) * .16;
-  cursor.style.left = `${(pointer.x / 1600) * 100}%`;
-  cursor.style.top = `${(pointer.y / 1000) * 100}%`;
-  light.style.left = `${(pointer.x / 1600) * 100}%`;
-  light.style.top = `${(pointer.y / 1000) * 100}%`;
+  if (pointer.x !== targetPointer.x || pointer.y !== targetPointer.y) {
+    pointer.x = Math.abs(targetPointer.x - pointer.x) < .1 ? targetPointer.x : pointer.x + (targetPointer.x - pointer.x) * .16;
+    pointer.y = Math.abs(targetPointer.y - pointer.y) < .1 ? targetPointer.y : pointer.y + (targetPointer.y - pointer.y) * .16;
+    cursor.style.left = `${(pointer.x / 1600) * 100}%`;
+    cursor.style.top = `${(pointer.y / 1000) * 100}%`;
+    light.style.left = `${(pointer.x / 1600) * 100}%`;
+    light.style.top = `${(pointer.y / 1000) * 100}%`;
+  }
 
   if (currentScene === "home") {
     drawWater(time);
