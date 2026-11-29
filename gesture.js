@@ -40,6 +40,8 @@ let animationFrame = 0;
 let cardFistSince = null;
 let cardPointerActive = false;
 let gestureSession = 0;
+let trackingScene = null;
+let mapTrackingGapStartedAt = null;
 
 function setStatus(message, mode = "") {
   statusText.textContent = message;
@@ -119,13 +121,28 @@ function updateDwell(target, now) {
   }
 }
 
+function findMapTargetWithTolerance(clientX, clientY) {
+  const target = findInteractiveTarget(clientX, clientY);
+  if (target || !trackedTarget?.matches(".map-point")) return target;
+  const frame = document.querySelector(".map-frame");
+  if (!frame || frame.contentDocument !== trackedTarget.ownerDocument || !trackedTarget.isConnected || trackedTarget.hidden) return null;
+  const rect = trackedTarget.getBoundingClientRect();
+  const frameRect = frame.getBoundingClientRect();
+  const x = (clientX - frameRect.left) * frame.clientWidth / frameRect.width;
+  const y = (clientY - frameRect.top) * frame.clientHeight / frameRect.height;
+  const padding = 7;
+  return x >= rect.left - padding && x <= rect.right + padding && y >= rect.top - padding && y <= rect.bottom + padding ? trackedTarget : null;
+}
+
 function mapIndexFinger(landmark, now) {
   const rect = stage.getBoundingClientRect();
   const rawX = rect.left + (1 - landmark.x) * rect.width;
   const rawY = rect.top + landmark.y * rect.height;
 
-  smoothX = smoothX == null ? rawX : smoothX + (rawX - smoothX) * .38;
-  smoothY = smoothY == null ? rawY : smoothY + (rawY - smoothY) * .38;
+  const isMap = document.querySelector("#app")?.dataset.scene === "map";
+  const smoothing = isMap ? .7 : .38;
+  smoothX = smoothX == null ? rawX : smoothX + (rawX - smoothX) * smoothing;
+  smoothY = smoothY == null ? rawY : smoothY + (rawY - smoothY) * smoothing;
 
   const localX = smoothX - rect.left;
   const localY = smoothY - rect.top;
@@ -137,7 +154,7 @@ function mapIndexFinger(landmark, now) {
   window.dispatchEvent(new CustomEvent("momo-gesture-pointer", {
     detail: { active: true, clientX: smoothX, clientY: smoothY, localX, localY, now }
   }));
-  updateDwell(findInteractiveTarget(smoothX, smoothY), now);
+  updateDwell(isMap ? findMapTargetWithTolerance(smoothX, smoothY) : findInteractiveTarget(smoothX, smoothY), now);
 }
 
 function countExtendedFingers(hand) {
@@ -188,6 +205,13 @@ async function processFrame(now) {
   if (!active) return;
   const session = gestureSession;
   const scene = document.querySelector("#app")?.dataset.scene;
+  if (scene !== trackingScene) {
+    trackingScene = scene;
+    mapTrackingGapStartedAt = null;
+    smoothX = null;
+    smoothY = null;
+    resetDwell();
+  }
   const inferenceInterval = IS_APPLE_TOUCH ? (scene === "map" ? 100 : 66) : 34;
   try {
     if (
@@ -200,15 +224,15 @@ async function processFrame(now) {
       lastInferenceAt = now;
       const result = await handLandmarker.detectForVideo(video, now);
       if (!active || session !== gestureSession || scene !== document.querySelector("#app")?.dataset.scene) return;
+      // Count dwell using the result arrival time, including worker latency.
+      now = performance.now();
       const hand = result.landmarks?.[0];
       if (hand?.[INDEX_TIP]) {
-        if (scene === "map" && !isIndexPointing(hand, countExtendedFingers(hand))) {
-          lastHandAt = now;
-          smoothX = null;
-          smoothY = null;
-          hideGestureCursor();
-          setStatus("伸出食指选择点位 · 停留确认", "ready");
-          return;
+        if (scene === "map" && mapTrackingGapStartedAt !== null) {
+          // Keep partial progress across a brief miss, without counting that time.
+          if (trackedTarget && now - mapTrackingGapStartedAt <= 500) dwellStartedAt += now - mapTrackingGapStartedAt;
+          else resetDwell();
+          mapTrackingGapStartedAt = null;
         }
         const isCardsScene = document.querySelector("#app")?.dataset.scene === "cards";
         if (isCardsScene) {
@@ -259,7 +283,10 @@ async function processFrame(now) {
           setStatus("已识别食指 · 停留以确认", "tracking");
           mapIndexFinger(hand[INDEX_TIP], now);
         }
-      } else if (now - lastHandAt > 220) {
+      } else if (scene === "map" && now - lastHandAt <= 500) {
+        mapTrackingGapStartedAt ??= lastHandAt;
+        setStatus("正在重新跟踪食指…", "ready");
+      } else if (now - lastHandAt > (scene === "map" ? 500 : 220)) {
         cardFistSince = null;
         setStatus("请将一只手放入画面", "ready");
         smoothX = null;
@@ -433,6 +460,8 @@ function closeGestureGuide({ remember = false } = {}) {
 function stopGestureControl() {
   active = false;
   gestureSession++;
+  mapTrackingGapStartedAt = null;
+  trackingScene = null;
   if (handLandmarker?.background) { handLandmarker.close(); handLandmarker = null; }
   cancelAnimationFrame(animationFrame);
   mediaStream?.getTracks().forEach(track => track.stop());
