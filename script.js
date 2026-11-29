@@ -30,6 +30,8 @@ const retakePhotoButton = document.querySelector("#retakePhoto");
 let modelViewerLoader = null;
 let photoStream = null;
 let photoFrameCanvas = null;
+let photoFrontOrbit = "90deg 82deg 2.25m";
+let photoPrepareRequest = 0;
 let resultRotationTimer = null;
 let resultCardDockTimer = null;
 let resultModelRevealTimer = null;
@@ -195,6 +197,9 @@ function goTo(name, options = {}) {
     app.dataset.scene = name;
     scenes.forEach(scene => scene.classList.toggle("is-active", scene.dataset.scene === name));
     currentScene = name;
+    if (name === "map") requestAnimationFrame(() => {
+      document.querySelector(".map-frame")?.contentWindow?.postMessage({ type: "momo-map-activate" }, location.origin);
+    });
     if (name === "cards") {
       measureCardOrbit();
       layoutCardOrbit();
@@ -718,6 +723,7 @@ document.querySelector("#quickDraw").addEventListener("click", () => {
 });
 
 function presentResult(result) {
+  selected = result;
   prepareResultReveal(figures[result]);
   resultScene.classList.add("is-showcase");
   document.querySelector("#resultName").textContent = figures[result].name;
@@ -815,7 +821,17 @@ async function buildTransparentPhotoFrame() {
   return canvas;
 }
 
+function holdPhotoModelFront() {
+  photoModelViewer.removeAttribute("auto-rotate");
+  photoModelViewer.pause?.();
+  photoModelViewer.resetTurntableRotation?.(0);
+  photoModelViewer.setAttribute("camera-orbit", photoFrontOrbit);
+  photoModelViewer.jumpCameraToGoal?.();
+}
+photoModelViewer.addEventListener("load", holdPhotoModelFront);
+
 async function preparePhotoScene() {
+  const request = ++photoPrepareRequest;
   photoPaper.closest(".scene-photo").classList.remove("is-photo-display");
   photoPreview.hidden = true;
   retakePhotoButton.hidden = true;
@@ -825,9 +841,12 @@ async function preparePhotoScene() {
   const figure = figures[selected ?? 0];
   document.querySelector("#photoFigureName").textContent = figure.name;
   if (!customElements.get("model-viewer")) { modelViewerLoader ??= import("./assets/model-viewer.min.js"); await modelViewerLoader; }
+  if (request !== photoPrepareRequest || currentScene !== "photo") return;
+  photoFrontOrbit = figure.cameraOrbit || "90deg 82deg 2.25m";
   photoModelViewer.hidden = false;
-  photoModelViewer.src = figure.model;
-  photoModelViewer.cameraOrbit = figure.cameraOrbit || "90deg 82deg 2.25m";
+  holdPhotoModelFront();
+  photoModelViewer.setAttribute("src", figure.model);
+  if (photoModelViewer.loaded) holdPhotoModelFront();
   buildTransparentPhotoFrame().catch(console.error);
 }
 
@@ -896,6 +915,9 @@ async function capturePhoto() {
   try {
     {
       const box = photoLayerBox(photoModelViewer,canvas);
+      holdPhotoModelFront();
+      await photoModelViewer.updateComplete;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const blob = photoModelViewer.toBlob ? await photoModelViewer.toBlob({ idealAspect:false }) : null;
       if (blob) {
         const image = new Image(); image.src = URL.createObjectURL(blob);

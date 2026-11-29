@@ -380,8 +380,7 @@
       image.src = src;
       return entry;
     }
-    // Load and decode each unique scene once while the visitor explores the map.
-    [...new Set(Object.values(detailScenes))].forEach(preloadScene);
+    // Decode scene images on demand, leaving room for the live hand detector.
     let imageRequest = 0;
     function showSceneImage(p) {
       const request = ++imageRequest;
@@ -411,7 +410,7 @@
       });
     }
     const density = products.reduce((result,p) => ((result[p.province]=(result[p.province]||0)+1),result),{});
-    const chart = echarts.init(document.getElementById("map"),null,{useDirtyRect:true});
+    const chart = echarts.init(document.getElementById("map"),null,{useDirtyRect:true,devicePixelRatio:Math.min(window.devicePixelRatio || 1,1.5)});
     const NATIONAL_CENTER = [104.4,35.5];
     const NATIONAL_ZOOM = 1.24;
     let selectedIndex = null;
@@ -538,7 +537,19 @@
     }).catch(error=>{document.getElementById("loading").textContent="地图载入失败："+error.message;});
 
     let resizeFrame=0;
-    window.addEventListener("resize",()=>{cancelAnimationFrame(resizeFrame);resizeFrame=requestAnimationFrame(()=>chart.resize());},{passive:true});
+    function resizeMap() {
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame=requestAnimationFrame(()=>{
+        chart.resize();
+        lastPointLayout = "";
+        positionMapPoints();
+      });
+    }
+    window.addEventListener("resize",resizeMap,{passive:true});
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(resizeMap).observe(document.getElementById("map"));
+    window.addEventListener("message",event=>{
+      if(event.source===parent && event.origin===location.origin && event.data?.type==="momo-map-activate") resizeMap();
+    });
   </script>
 </body>
 </html>

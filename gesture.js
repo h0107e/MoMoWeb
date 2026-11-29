@@ -2,6 +2,7 @@ const MEDIAPIPE_VERSION = "0.10.32";
 const VISION_MODULE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/vision_bundle.mjs`;
 const WASM_ROOT = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`;
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const IS_APPLE_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const DWELL_MS = 1200;
 const CLICK_COOLDOWN_MS = 850;
 const INDEX_TIP = 8;
@@ -38,6 +39,7 @@ let smoothY = null;
 let animationFrame = 0;
 let cardFistSince = null;
 let cardPointerActive = false;
+let gestureSession = 0;
 
 function setStatus(message, mode = "") {
   statusText.textContent = message;
@@ -182,90 +184,160 @@ function mapPalm(hand, now) {
   }));
 }
 
-function processFrame(now) {
+async function processFrame(now) {
   if (!active) return;
-
-  if (
-    handLandmarker &&
-    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-    video.currentTime !== lastVideoTime &&
-    now - lastInferenceAt >= 34
-  ) {
-    lastVideoTime = video.currentTime;
-    lastInferenceAt = now;
-    const result = handLandmarker.detectForVideo(video, now);
-    const hand = result.landmarks?.[0];
-    if (hand?.[INDEX_TIP]) {
-      const isCardsScene = document.querySelector("#app")?.dataset.scene === "cards";
-      if (isCardsScene) {
-        lastHandAt = now;
-        const extendedFingers = countExtendedFingers(hand);
-        if (isIndexPointing(hand, extendedFingers)) {
-          cardFistSince = null;
-          if (!cardPointerActive) {
-            smoothX = null;
-            smoothY = null;
+  const session = gestureSession;
+  const scene = document.querySelector("#app")?.dataset.scene;
+  const inferenceInterval = IS_APPLE_TOUCH ? (scene === "map" ? 100 : 66) : 34;
+  try {
+    if (
+      handLandmarker &&
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+      video.currentTime !== lastVideoTime &&
+      now - lastInferenceAt >= inferenceInterval
+    ) {
+      lastVideoTime = video.currentTime;
+      lastInferenceAt = now;
+      const result = await handLandmarker.detectForVideo(video, now);
+      if (!active || session !== gestureSession || scene !== document.querySelector("#app")?.dataset.scene) return;
+      const hand = result.landmarks?.[0];
+      if (hand?.[INDEX_TIP]) {
+        const isCardsScene = document.querySelector("#app")?.dataset.scene === "cards";
+        if (isCardsScene) {
+          lastHandAt = now;
+          const extendedFingers = countExtendedFingers(hand);
+          if (isIndexPointing(hand, extendedFingers)) {
+            cardFistSince = null;
+            if (!cardPointerActive) {
+              smoothX = null;
+              smoothY = null;
+              resetDwell();
+              // Lock the current card before moving the pointer to navigation.
+              window.dispatchEvent(new CustomEvent("momo-gesture-palm", {
+                detail: { active: false, pose: "point", clientX: 0, clientY: 0, now }
+              }));
+            }
+            cardPointerActive = true;
+            setStatus("食指移动光标 · 停留 1.2 秒确认", "tracking");
+            mapIndexFinger(hand[INDEX_TIP], now);
+          } else if (extendedFingers >= 3) {
+            if (cardPointerActive) { smoothX = null; smoothY = null; }
+            cardPointerActive = false;
+            cardFistSince = null;
+            setStatus("张掌向左拨转 · 握拳居中停止", "tracking");
+            mapPalm(hand, now);
+          } else if (extendedFingers <= 1) {
+            cardPointerActive = false;
             resetDwell();
-            // Lock the current card before moving the pointer to navigation.
-            window.dispatchEvent(new CustomEvent("momo-gesture-palm", {
-              detail: { active: false, pose: "point", clientX: 0, clientY: 0, now }
-            }));
-          }
-          cardPointerActive = true;
-          setStatus("食指移动光标 · 停留 1.2 秒确认", "tracking");
-          mapIndexFinger(hand[INDEX_TIP], now);
-        } else if (extendedFingers >= 3) {
-          if (cardPointerActive) { smoothX = null; smoothY = null; }
-          cardPointerActive = false;
-          cardFistSince = null;
-          setStatus("张掌向左拨转 · 握拳居中停止", "tracking");
-          mapPalm(hand, now);
-        } else if (extendedFingers <= 1) {
-          cardPointerActive = false;
-          resetDwell();
-          cardFistSince ??= now;
-          if (now - cardFistSince >= 65) {
-            setStatus("已握拳 · 当前卡牌居中锁定", "ready");
-            window.dispatchEvent(new CustomEvent("momo-gesture-palm", {
-              detail: { active: false, pose: "fist", clientX: 0, clientY: 0, now }
-            }));
-            cursor.classList.remove("is-visible");
-            smoothX = null;
-            smoothY = null;
+            cardFistSince ??= now;
+            if (now - cardFistSince >= 65) {
+              setStatus("已握拳 · 当前卡牌居中锁定", "ready");
+              window.dispatchEvent(new CustomEvent("momo-gesture-palm", {
+                detail: { active: false, pose: "fist", clientX: 0, clientY: 0, now }
+              }));
+              cursor.classList.remove("is-visible");
+              smoothX = null;
+              smoothY = null;
+              resetDwell();
+            }
+          } else {
+            cardPointerActive = false;
+            cardFistSince = null;
             resetDwell();
           }
         } else {
           cardPointerActive = false;
           cardFistSince = null;
-          resetDwell();
+          setStatus("已识别食指 · 停留以确认", "tracking");
+          mapIndexFinger(hand[INDEX_TIP], now);
         }
-      } else {
-        cardPointerActive = false;
+      } else if (now - lastHandAt > 220) {
         cardFistSince = null;
-        setStatus("已识别食指 · 停留以确认", "tracking");
-        mapIndexFinger(hand[INDEX_TIP], now);
+        setStatus("请将一只手放入画面", "ready");
+        smoothX = null;
+        smoothY = null;
+        hideGestureCursor();
       }
-    } else if (now - lastHandAt > 220) {
-      cardFistSince = null;
-      setStatus("请将一只手放入画面", "ready");
-      smoothX = null;
-      smoothY = null;
-      hideGestureCursor();
     }
-  }
 
-  animationFrame = requestAnimationFrame(processFrame);
+  } catch (error) {
+    console.error("Gesture inference failed:", error);
+    if (session === gestureSession) {
+      stopGestureControl();
+      handLandmarker?.close?.();
+      handLandmarker = null;
+      setStatus("手势识别中断，请重新开启");
+    }
+  } finally {
+    if (active && session === gestureSession) animationFrame = requestAnimationFrame(processFrame);
+  }
+}
+
+async function createWorkerLandmarker() {
+  const worker = new Worker(new URL("./gesture-worker.js?v=ipad-1", import.meta.url));
+  let pending = null;
+  let nextId = 0;
+  const request = (message, transfer = []) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    const timer = setTimeout(() => {
+      pending = null;
+      worker.terminate();
+      reject(new Error("Gesture worker timed out"));
+    }, 20000);
+    pending = { id, resolve, reject, timer };
+    try { worker.postMessage({ ...message, id }, transfer); }
+    catch (error) { clearTimeout(timer); pending = null; reject(error); }
+  });
+  worker.onmessage = ({ data }) => {
+    if (!pending || data.id !== pending.id) return;
+    const task = pending;
+    pending = null;
+    clearTimeout(task.timer);
+    if (data.error) task.reject(new Error(data.error));
+    else task.resolve(data);
+  };
+  worker.onerror = event => {
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    pending.reject(new Error(event.message || "Gesture worker failed"));
+    pending = null;
+  };
+  try {
+    await request({ type: "init", moduleUrl: VISION_MODULE, wasmRoot: WASM_ROOT, modelUrl: MODEL_URL });
+  } catch (error) { worker.terminate(); throw error; }
+  return {
+    background: true,
+    async detectForVideo(source, timestamp) {
+      const bitmap = await createImageBitmap(source);
+      try { return await request({ type: "detect", bitmap, timestamp }, [bitmap]); }
+      finally { bitmap.close(); }
+    },
+    close() {
+      worker.terminate();
+      if (pending) {
+        clearTimeout(pending.timer);
+        pending.reject(new Error("Gesture worker closed"));
+        pending = null;
+      }
+    }
+  };
 }
 
 async function createHandLandmarker() {
   if (handLandmarker) return handLandmarker;
   setStatus("正在加载手势模型…");
+  if (IS_APPLE_TOUCH && typeof Worker !== "undefined" && typeof createImageBitmap === "function") {
+    try {
+      handLandmarker = await createWorkerLandmarker();
+      return handLandmarker;
+    } catch (error) { console.warn("Background gesture detection unavailable; using throttled CPU detection", error); }
+  }
   const { FilesetResolver, HandLandmarker } = await import(VISION_MODULE);
   const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
   const options = {
     baseOptions: {
       modelAssetPath: MODEL_URL,
-      delegate: "GPU"
+      delegate: IS_APPLE_TOUCH ? "CPU" : "GPU"
     },
     runningMode: "VIDEO",
     numHands: 1,
@@ -300,12 +372,15 @@ async function startGestureControl() {
       video: {
         facingMode: "user",
         width: { ideal: 640 },
-        height: { ideal: 480 }
+        height: { ideal: 480 },
+        frameRate: { ideal: 24, max: 30 }
       }
     });
     video.srcObject = mediaStream;
     await video.play();
     active = true;
+    gestureSession++;
+    lastInferenceAt = 0;
     toggle.setAttribute("aria-pressed", "true");
     toggleLabel.textContent = "关闭手势";
     setStatus("请将一只手放入画面", "ready");
@@ -313,6 +388,7 @@ async function startGestureControl() {
     lastHandAt = performance.now();
     animationFrame = requestAnimationFrame(processFrame);
   } catch (error) {
+    stopGestureControl();
     console.error("Gesture control failed:", error);
     setStatus(error?.name === "NotAllowedError" ? "未获得摄像头权限" : "手势功能加载失败");
     toggleLabel.textContent = "重新开启";
@@ -346,6 +422,8 @@ function closeGestureGuide({ remember = false } = {}) {
 
 function stopGestureControl() {
   active = false;
+  gestureSession++;
+  if (handLandmarker?.background) { handLandmarker.close(); handLandmarker = null; }
   cancelAnimationFrame(animationFrame);
   mediaStream?.getTracks().forEach(track => track.stop());
   mediaStream = null;
