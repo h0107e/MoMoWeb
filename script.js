@@ -210,6 +210,9 @@ function goTo(name, options = {}) {
     if (currentScene === "result" && name !== "result") clearResultRevealTimers();
     if (name === "draw" && currentScene === "result") resetDrawState();
     if (currentScene === "photo" && name !== "photo") stopPhotoCamera();
+    if (currentScene === "map" && name !== "map") {
+      document.querySelector(".map-frame")?.contentWindow?.postMessage({ type: "momo-map-deactivate" }, location.origin);
+    }
     if (currentScene === "cards" && name !== "cards") {
       stopCardSpin();
       gestureOrbitLastX = null;
