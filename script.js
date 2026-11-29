@@ -1,6 +1,15 @@
+const IS_APPLE_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const stage = document.querySelector("#stage");
 const app = document.querySelector("#app");
 const scenes = [...document.querySelectorAll(".scene")];
+function activateScene(name) {
+  scenes.forEach(scene => {
+    const active = scene.dataset.scene === name;
+    scene.inert = !active;
+    scene.classList.toggle("is-active", active);
+  });
+}
+activateScene(document.querySelector(".scene.is-active")?.dataset.scene || "home");
 const cursor = document.querySelector("#lanternCursor");
 const light = document.querySelector("#lightSource");
 const canvas = document.querySelector("#fxCanvas");
@@ -32,6 +41,7 @@ let photoStream = null;
 let photoFrameCanvas = null;
 let photoFrontOrbit = "90deg 82deg 2.25m";
 let photoPrepareRequest = 0;
+let resultModelRequest = 0;
 let resultRotationTimer = null;
 let resultCardDockTimer = null;
 let resultModelRevealTimer = null;
@@ -178,6 +188,17 @@ let pointer = { x: 800, y: 500 };
 let targetPointer = { x: 800, y: 500 };
 let resultFrontOrbit = "0deg 82deg 2.25m";
 
+function releaseInactiveModels(nextScene) {
+  if (!IS_APPLE_TOUCH) return;
+  if (nextScene !== "result") { resultModelRequest++; resultModelViewer.removeAttribute("src"); resultModelViewer.classList.remove("loaded"); }
+  if (nextScene !== "photo") { photoPrepareRequest++; photoModelViewer.removeAttribute("src"); }
+  if (nextScene !== "hub") { hubBoxViewer.removeAttribute("src"); hubBoxViewer.classList.remove("loaded"); }
+}
+if (IS_APPLE_TOUCH) {
+  hubBoxViewer.removeAttribute("src");
+  customElements.whenDefined("model-viewer").then(() => { customElements.get("model-viewer").modelCacheSize = 0; });
+}
+
 function goTo(name, options = {}) {
   if ((name === currentScene && name !== "result") || transitioning) return;
   transitioning = true;
@@ -195,8 +216,9 @@ function goTo(name, options = {}) {
       snapCardOrbit();
     }
     app.dataset.scene = name;
-    scenes.forEach(scene => scene.classList.toggle("is-active", scene.dataset.scene === name));
+    activateScene(name);
     currentScene = name;
+    releaseInactiveModels(name);
     if (name === "map") requestAnimationFrame(() => {
       document.querySelector(".map-frame")?.contentWindow?.postMessage({ type: "momo-map-activate" }, location.origin);
     });
@@ -475,6 +497,7 @@ async function loadHubBoxModel() {
     modelViewerLoader ??= import("./assets/model-viewer.min.js");
     await modelViewerLoader;
   }
+  if (IS_APPLE_TOUCH && currentScene !== "hub") return;
   if (!hubBoxViewer.hasAttribute("src")) {
     hubBoxViewer.setAttribute("src", hubBoxViewer.dataset.src);
   }
@@ -537,7 +560,7 @@ hubBoxViewer.addEventListener("load", () => {
 });
 
 // Prepare the box on the landing page, before the visitor enters the journey.
-loadHubBoxModel().catch(console.error);
+if (!IS_APPLE_TOUCH) loadHubBoxModel().catch(console.error);
 
 function playHubBoxOpening(onComplete) {
   if (hubBoxOpening) return;
@@ -587,6 +610,7 @@ resultModelViewer.addEventListener("error", () => {
 });
 
 async function presentResultModel(figure) {
+  const request = ++resultModelRequest;
   clearTimeout(resultRotationTimer);
   resultModelViewer.removeAttribute("auto-rotate");
   resultModelViewer.classList.remove("loaded");
@@ -611,6 +635,7 @@ async function presentResultModel(figure) {
     modelViewerLoader ??= import("./assets/model-viewer.min.js");
     await modelViewerLoader;
   }
+  if (request !== resultModelRequest) return;
   if (resultModelViewer.getAttribute("src") !== figure.model) {
     resultModelViewer.setAttribute("src", figure.model);
   } else if (resultModelViewer.loaded) {
@@ -793,14 +818,14 @@ const directResultIndex = { lion: 0, opera: 1, porcelain: 2, shadow: 3, qinghua:
 if (Number.isInteger(directResultIndex)) {
   presentResult(directResultIndex);
   app.dataset.scene = "result";
-  scenes.forEach(scene => scene.classList.toggle("is-active", scene.dataset.scene === "result"));
+  activateScene("result");
   currentScene = "result";
   requestAnimationFrame(startResultRevealSequence);
 } else {
   const directScene = new URLSearchParams(window.location.search).get("scene");
   if (["home", "hub", "story", "about", "map", "heritage", "cards", "photo"].includes(directScene)) {
     app.dataset.scene = directScene;
-    scenes.forEach(scene => scene.classList.toggle("is-active", scene.dataset.scene === directScene));
+    activateScene(directScene);
     currentScene = directScene;
     if (directScene === "hub") loadHubBoxModel().catch(console.error);
     if (directScene === "photo") preparePhotoScene();
@@ -946,10 +971,9 @@ function updateStagePointer(clientX, clientY) {
   targetPointer.y = ((clientY - rect.top) / rect.height) * 1000;
   const xPercent = (targetPointer.x / 1600) * 100;
   const yPercent = (targetPointer.y / 1000) * 100;
-  scenes.forEach(scene => {
-    scene.style.setProperty("--light-x", `${xPercent}%`);
-    scene.style.setProperty("--light-y", `${yPercent}%`);
-  });
+  const scene = document.querySelector(".scene.is-active");
+  scene?.style.setProperty("--light-x", `${xPercent}%`);
+  scene?.style.setProperty("--light-y", `${yPercent}%`);
 }
 
 stage.addEventListener("pointermove", event => updateStagePointer(event.clientX, event.clientY));
@@ -1070,8 +1094,13 @@ function paintPetal(petal, time) {
   ctx.restore();
 }
 
+let lastFxScene = null;
+let lastFxTime = 0;
 function drawFx(time) {
-  ctx.clearRect(0, 0, 1600, 1000);
+  if (IS_APPLE_TOUCH && time - lastFxTime < 32) { requestAnimationFrame(drawFx); return; }
+  lastFxTime = time;
+  if (currentScene === "home" || lastFxScene === "home") ctx.clearRect(0, 0, 1600, 1000);
+  lastFxScene = currentScene;
   pointer.x += (targetPointer.x - pointer.x) * .16;
   pointer.y += (targetPointer.y - pointer.y) * .16;
   cursor.style.left = `${(pointer.x / 1600) * 100}%`;

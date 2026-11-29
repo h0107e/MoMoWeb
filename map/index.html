@@ -410,7 +410,8 @@
       });
     }
     const density = products.reduce((result,p) => ((result[p.province]=(result[p.province]||0)+1),result),{});
-    const chart = echarts.init(document.getElementById("map"),null,{useDirtyRect:true,devicePixelRatio:Math.min(window.devicePixelRatio || 1,1.5)});
+    const appleTouch = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const chart = echarts.init(document.getElementById("map"),null,{renderer:appleTouch ? "svg" : "canvas",useDirtyRect:true,devicePixelRatio:Math.min(window.devicePixelRatio || 1,1.5)});
     const NATIONAL_CENTER = [104.4,35.5];
     const NATIONAL_ZOOM = 1.24;
     let selectedIndex = null;
@@ -450,8 +451,8 @@
     }
     let pointFrame = 0;
     chart.on("rendered", () => {
-      cancelAnimationFrame(pointFrame);
-      pointFrame = requestAnimationFrame(positionMapPoints);
+      if (pointFrame) return;
+      pointFrame = requestAnimationFrame(() => { pointFrame = 0; positionMapPoints(); });
     });
     chart.on("georoam", () => {
       positionMapPoints();

@@ -7,7 +7,7 @@ self.onmessage = async ({ data }) => {
       const { FilesetResolver, HandLandmarker } = await import(data.moduleUrl);
       const vision = await FilesetResolver.forVisionTasks(data.wasmRoot);
       detector = await HandLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: data.modelUrl, delegate: "CPU" },
+        baseOptions: { modelAssetPath: data.modelUrl, delegate: "GPU" },
         runningMode: "VIDEO", numHands: 1,
         minHandDetectionConfidence: .55, minHandPresenceConfidence: .55,
         minTrackingConfidence: .55

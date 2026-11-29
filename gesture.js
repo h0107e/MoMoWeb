@@ -202,6 +202,14 @@ async function processFrame(now) {
       if (!active || session !== gestureSession || scene !== document.querySelector("#app")?.dataset.scene) return;
       const hand = result.landmarks?.[0];
       if (hand?.[INDEX_TIP]) {
+        if (scene === "map" && !isIndexPointing(hand, countExtendedFingers(hand))) {
+          lastHandAt = now;
+          smoothX = null;
+          smoothY = null;
+          hideGestureCursor();
+          setStatus("伸出食指选择点位 · 停留确认", "ready");
+          return;
+        }
         const isCardsScene = document.querySelector("#app")?.dataset.scene === "cards";
         if (isCardsScene) {
           lastHandAt = now;
@@ -274,7 +282,7 @@ async function processFrame(now) {
 }
 
 async function createWorkerLandmarker() {
-  const worker = new Worker(new URL("./gesture-worker.js?v=ipad-1", import.meta.url));
+  const worker = new Worker(new URL("./gesture-worker.js?v=ipad-gpu-2", import.meta.url));
   let pending = null;
   let nextId = 0;
   const request = (message, transfer = []) => new Promise((resolve, reject) => {
@@ -330,14 +338,14 @@ async function createHandLandmarker() {
     try {
       handLandmarker = await createWorkerLandmarker();
       return handLandmarker;
-    } catch (error) { console.warn("Background gesture detection unavailable; using throttled CPU detection", error); }
+    } catch (error) { console.warn("Background gesture detection unavailable; using throttled GPU detection", error); }
   }
   const { FilesetResolver, HandLandmarker } = await import(VISION_MODULE);
   const vision = await FilesetResolver.forVisionTasks(WASM_ROOT);
   const options = {
     baseOptions: {
       modelAssetPath: MODEL_URL,
-      delegate: IS_APPLE_TOUCH ? "CPU" : "GPU"
+      delegate: "GPU"
     },
     runningMode: "VIDEO",
     numHands: 1,
@@ -347,7 +355,9 @@ async function createHandLandmarker() {
   };
   try {
     handLandmarker = await HandLandmarker.createFromOptions(vision, options);
-  } catch {
+  } catch (error) {
+    // Do not silently reintroduce expensive CPU inference on iPad.
+    if (IS_APPLE_TOUCH) throw error;
     options.baseOptions.delegate = "CPU";
     handLandmarker = await HandLandmarker.createFromOptions(vision, options);
   }

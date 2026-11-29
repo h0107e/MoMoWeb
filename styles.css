@@ -108,6 +108,12 @@ button { font: inherit; color: inherit; }
   transition: none;
 }
 
+/* Hidden scene children may override visibility; never let them intercept input. */
+.scene:not(.is-active),
+.scene:not(.is-active) * {
+  pointer-events: none !important;
+}
+
 .scene.is-active {
   visibility: visible;
   opacity: 1;
