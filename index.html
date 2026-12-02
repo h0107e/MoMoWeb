@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#0b0a10" />
   <title>MOMO 默默 · 非遗漫游</title>
-  <link rel="stylesheet" href="./styles.css?v=momo-inactive-input-28" />
+  <link rel="stylesheet" href="./styles.css?v=momo-language-29" />
   <link rel="modulepreload" href="./assets/model-viewer.min.js" />
   <link rel="preload" href="./assets/momo-blind-box-v1.glb?v=lid-open-1" as="fetch" crossorigin />
 </head>
@@ -174,7 +174,7 @@
       <section class="scene scene-map" data-scene="map" aria-label="非遗文化数字地图展览">
         <iframe
           class="map-frame"
-          src="./map/index.html?v=map-raised-10"
+          src="./map/index.html?v=map-language-11"
           title="非遗文化数字地图"
           loading="lazy"
           allow="fullscreen"
@@ -378,6 +378,7 @@
         </div>
       </section>
 
+      <button class="language-switch" id="languageToggle" type="button" aria-pressed="false" aria-label="切换为俄语" data-no-i18n>中文 / Русский</button>
       <canvas id="fxCanvas" width="1600" height="1000" aria-hidden="true"></canvas>
       <div class="lantern-cursor" id="lanternCursor" aria-hidden="true"><i></i><b></b></div>
       <div class="light-source" id="lightSource" aria-hidden="true"></div>
@@ -434,7 +435,8 @@
       </div>
     </div>
   </main>
-  <script src="./script.js?v=momo-flow-guards-23"></script>
-  <script type="module" src="./gesture.js?v=gesture-lifecycle-15"></script>
+  <script src="./i18n.js?v=ru-1"></script>
+  <script src="./script.js?v=momo-language-24"></script>
+  <script type="module" src="./gesture.js?v=gesture-language-16"></script>
 </body>
 </html>

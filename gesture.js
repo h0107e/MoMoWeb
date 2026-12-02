@@ -45,7 +45,8 @@ let trackingScene = null;
 let mapTrackingGapStartedAt = null;
 
 function setStatus(message, mode = "") {
-  if (statusText.textContent !== message) statusText.textContent = message;
+  const displayed = window.MomoI18n?.t(message) ?? message;
+  if (statusText.textContent !== displayed) statusText.textContent = message;
   statusDot.classList.toggle("is-ready", mode === "ready");
   statusDot.classList.toggle("is-tracking", mode === "tracking");
 }

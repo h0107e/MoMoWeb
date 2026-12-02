@@ -339,7 +339,8 @@ function layoutCardOrbit() {
     card.tabIndex = isCenter ? 0 : -1;
   });
   const activeCard = orbitCards[cardOrbitIndex];
-  if (cardOrbitName.textContent !== activeCard.dataset.name) cardOrbitName.textContent = activeCard.dataset.name;
+  const displayedName = window.MomoI18n?.t(activeCard.dataset.name) ?? activeCard.dataset.name;
+  if (cardOrbitName.textContent !== displayedName) cardOrbitName.textContent = activeCard.dataset.name;
   cardOrbitShell.classList.toggle("is-future-center", !activeCard.dataset.card);
 }
 
@@ -637,7 +638,7 @@ async function presentResultModel(figure) {
 
   resultScene.classList.add("has-result-model");
   resultModelViewer.removeAttribute("aria-hidden");
-  resultModelViewer.alt = figure.modelAlt || `${figure.name}三维模型`;
+  resultModelViewer.setAttribute("alt", figure.modelAlt || `${figure.name}三维模型`);
   resultModelLoading.textContent = `${figure.name}灵影呈现中`;
   resultFrontOrbit = figure.cameraOrbit || "90deg 82deg 2.25m";
   holdResultModelFront();

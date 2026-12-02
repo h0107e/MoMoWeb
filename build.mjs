@@ -9,6 +9,7 @@ await Promise.all([
   cp("styles.css", "dist/client/styles.css"),
   cp("script.js", "dist/client/script.js"),
   cp("gesture.js", "dist/client/gesture.js"),
+  cp("i18n.js", "dist/client/i18n.js"),
   cp("gesture-worker.js", "dist/client/gesture-worker.js"),
   cp("assets", "dist/client/assets", { recursive: true }),
   cp("map", "dist/client/map", { recursive: true }),

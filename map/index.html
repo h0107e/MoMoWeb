@@ -296,6 +296,13 @@
       .legend { left:16px; right:16px; bottom:auto; top:600px; min-width:0; overflow-x:auto; }
       .legend-title,.route-key + span { display:none; }
     }
+    html[lang="ru"] h1 { font-size:clamp(26px,2.8vw,46px); letter-spacing:0; }
+    html[lang="ru"] .subtitle { letter-spacing:0; max-width:65vw; }
+    html[lang="ru"] .detail h2 { font-size:clamp(24px,2.1vw,36px); letter-spacing:0; }
+    html[lang="ru"] .cn-copy { font-family:Georgia,serif; font-size:15px; line-height:1.5; }
+    html[lang="ru"] #englishName,html[lang="ru"] #englishLocation,html[lang="ru"] #storyEn { display:none; }
+    html[lang="ru"] .info-label { letter-spacing:0; }
+    html[lang="ru"] .info-label small { display:none; }
     @media (prefers-reduced-motion:reduce) { .detail,.legend { animation:none; transition:none; } }
   </style>
 </head>
@@ -338,6 +345,7 @@
     <div id="loading" class="loading">正在载入非遗文化图谱…</div>
   </main>
 
+  <script src="../i18n.js?v=ru-1"></script>
   <script>
     const GEOJSON_URL = "./china-full.geojson?v=local-geo-2";
     const products = [
@@ -513,7 +521,7 @@
       chart.setOption({
         animationDurationUpdate:260,
         animationEasingUpdate:"cubicOut",
-        tooltip:{trigger:"item",confine:true,backgroundColor:"rgba(25,14,9,.96)",borderColor:"#D6A75F",textStyle:{color:"#F3DEB4"},formatter(params){if(params.seriesType==="scatter"||params.seriesType==="effectScatter"){const p=products[params.data.productIndex];return `<b>${p.name}</b><br>${p.location}<br><span style="color:#d6a75f">${p.heritage}</span>`;}return `${params.name}<br>项目密度：${params.value||0} 项`; }},
+        tooltip:{trigger:"item",confine:true,backgroundColor:"rgba(25,14,9,.96)",borderColor:"#D6A75F",textStyle:{color:"#F3DEB4"},formatter(params){if(params.seriesType==="scatter"||params.seriesType==="effectScatter"){const p=products[params.data.productIndex];return `<b>${window.MomoI18n.t(p.name)}</b><br>${window.MomoI18n.t(p.location)}<br><span style="color:#d6a75f">${window.MomoI18n.t(p.heritage)}</span>`;}return window.MomoI18n.language === "ru" ? `${window.MomoI18n.t(params.name)}<br>Традиций: ${params.value||0}` : `${params.name}<br>项目密度：${params.value||0} 项`; }},
         geo:{map:"china-density",roam:true,zoom:NATIONAL_ZOOM,center:NATIONAL_CENTER,layoutCenter:NATIONAL_LAYOUT_CENTER,layoutSize:"100%",scaleLimit:{min:.75,max:4},label:{show:false},itemStyle:{areaColor:"#3d241c",borderColor:"#D6A75F",borderWidth:1.05,shadowColor:"rgba(216,90,42,.14)",shadowBlur:4},emphasis:{label:{show:true,color:"#F3DEB4",fontFamily:"Microsoft YaHei"},itemStyle:{areaColor:"#8b3f29",borderColor:"#f1bb71",borderWidth:1.8}},select:{itemStyle:{areaColor:"#8b3f29"}}},
         visualMap:{show:false,min:0,max:2,seriesIndex:0,inRange:{color:["#3d241c","#683426","#8b3f29"]}},
         series:[
